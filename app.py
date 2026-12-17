@@ -6,7 +6,7 @@ from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain_community.vectorstores import FAISS
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
+from openai import OpenAI
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 from langchain_community.document_loaders import PyPDFLoader
@@ -60,20 +60,24 @@ if not st.session_state["api_authenticated"]:
     col1, col2, col3 = st.columns([1, 2, 1])
     with col2:
         st.markdown("<h2 style='text-align: center;'>🎓 ThesisGuard AI</h2>", unsafe_allow_html=True)
-        st.markdown("<p style='text-align: center; color: gray;'>Secure Academic Peer Review Portal</p>", unsafe_allow_html=True)
+        st.markdown("<p style='text-align: center; color: gray;'>Thesis-defense preparation assistant</p>", unsafe_allow_html=True)
         
         api_key_input = st.text_input("Enter OpenAI API Key", type="password")
 
         if st.button("Unlock Dashboard", use_container_width=True):
             if api_key_input.strip() != "":
-                try:
-                    # Test API key instantly
-                    test_embeddings = OpenAIEmbeddings(openai_api_key=api_key_input.strip())
+                key_ok = False
+                with st.spinner("Checking your API key with OpenAI..."):
+                    try:
+                        # A real (free) API call, so a wrong key is caught here
+                        OpenAI(api_key=api_key_input.strip()).models.list()
+                        key_ok = True
+                    except Exception:
+                        st.error("Authentication failed! Please check your API key.")
+                if key_ok:
                     st.session_state["api_key"] = api_key_input.strip()
                     st.session_state["api_authenticated"] = True
                     st.rerun()
-                except Exception as e:
-                    st.error(f"Authentication failed! Please check your API key.")
             else:
                 st.error("API key cannot be empty.")
     st.stop()
@@ -118,7 +122,6 @@ with st.sidebar:
 # ==========================================
 # 5. DOCUMENT PROCESSING & FAISS INDEXING
 # ==========================================
-@st.cache_resource
 def build_vectorstore(pdf_file, excel_file, c_size, c_overlap, api_key):
     docs = []
     try:
@@ -194,8 +197,13 @@ RAG_PROMPT = ChatPromptTemplate.from_messages([
     ("human", "{question}")
 ])
 
+def display_page(doc):
+    """PyPDF numbers pages from 0; show them from 1 (Excel sheets keep their name)."""
+    page = doc.metadata.get("page", "N/A")
+    return page + 1 if isinstance(page, int) else page
+
 def format_docs(docs):
-    return "\n\n".join([f"[Source: {d.metadata.get('source', 'Unknown')} | Page/Sheet: {d.metadata.get('page', 'N/A')}]\n{d.page_content}" for d in docs])
+    return "\n\n".join([f"[Source: {d.metadata.get('source', 'Unknown')} | Page/Sheet: {display_page(d)}]\n{d.page_content}" for d in docs])
 
 def get_chain(vectorstore, model, k):
     retriever = vectorstore.as_retriever(search_kwargs={"k": k})
@@ -213,7 +221,7 @@ def get_chain(vectorstore, model, k):
 # 7. MAIN CENTERED CHAT INTERFACE
 # ==========================================
 st.markdown("<h1 class='main-title'>🎓 ThesisGuard AI</h1>", unsafe_allow_html=True)
-st.markdown("<p class='sub-title'>Advanced Research Peer Review & Defense Preparation Suite</p>", unsafe_allow_html=True)
+st.markdown("<p class='sub-title'>RAG assistant for thesis-defense and peer-review preparation</p>", unsafe_allow_html=True)
 
 if st.session_state["vectorstore"] is not None:
     # Replay Message History
@@ -239,9 +247,7 @@ if st.session_state["vectorstore"] is not None:
                 with st.expander("🔍 Sources (Retrieved Chunks Transparency)"):
                     retrieved_docs = retriever.invoke(question)
                     for i, doc in enumerate(retrieved_docs):
-                        page_num = doc.metadata.get('page', 'N/A')
-                        display_page = page_num + 1 if isinstance(page_num, int) else page_num
-                        st.markdown(f"**Chunk {i+1} | Source: {doc.metadata.get('source', 'Unknown')} (Page/Sheet: {display_page})**")
+                        st.markdown(f"**Chunk {i+1} | Source: {doc.metadata.get('source', 'Unknown')} (Page/Sheet: {display_page(doc)})**")
                         st.text(doc.page_content[:500])
                         st.divider()
 

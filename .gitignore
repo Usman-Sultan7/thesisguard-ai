@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets: never commit
+.env
+.streamlit/secrets.toml
+
+# Local data and caches
+.langchain.db
+*.log
